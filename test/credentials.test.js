@@ -119,11 +119,11 @@ test('staffingOptions stops at the Discord limit and handles an unknown facility
 
 const MIN = 60_000;
 const NOW = Date.UTC(2026, 11, 4, 22, 0);
-const closingAt = (cid, positionId, minutes, source = 'info') => ({ cid, positionId, callsign: positionId, closing: { at: new Date(NOW + minutes * MIN), source } });
+const closingAt = (cid, positionId, minutes, source = 'info') => ({ cid, positionId, callsign: positionId, relief: { at: new Date(NOW + minutes * MIN), source } });
 
 test('signoffsDue announces an "Online until" sign-off once', () => {
   const memory = {};
-  const facilities = [{ controllers: [closingAt('1', 'p1', 15), { cid: '2', positionId: 'p2', closing: null }] }];
+  const facilities = [{ controllers: [closingAt('1', 'p1', 15), { cid: '2', positionId: 'p2', relief: null }] }];
   assert.deepEqual(signoffsDue(facilities, memory, NOW).due.map((c) => c.cid), ['1']);
   assert.deepEqual(memory, {});
   assert.deepEqual(signoffsDue(facilities, memory, NOW).due.map((c) => c.cid), ['1']);
@@ -134,14 +134,14 @@ test('signoffsDue announces an "Online until" sign-off once', () => {
 
 test('a sign-off with no vNAS position id is remembered by its callsign', () => {
   const memory = {};
-  const c = { cid: '1', callsign: 'IND_GND', closing: { at: new Date(NOW + 15 * MIN), source: 'info' } };
+  const c = { cid: '1', callsign: 'IND_GND', relief: { at: new Date(NOW + 15 * MIN), source: 'info' } };
   signoffDone(memory, c);
   assert.deepEqual(memory, { '1:IND_GND': NOW + 15 * MIN });
   assert.deepEqual(signoffsDue([{ controllers: [c] }], memory, NOW).due, []);
 });
 
 test('signoffsDue leaves out closings from a booking, with no time, or already past', () => {
-  const facilities = [{ controllers: [closingAt('1', 'p1', 10, 'booking'), closingAt('2', 'p2', -5), { cid: '3', positionId: 'p3', closing: { at: null, source: 'info' } }] }];
+  const facilities = [{ controllers: [closingAt('1', 'p1', 10, 'booking'), closingAt('2', 'p2', -5), { cid: '3', positionId: 'p3', relief: { at: null, source: 'info' } }] }];
   assert.deepEqual(signoffsDue(facilities, {}, NOW), { due: [], changed: false });
 });
 

@@ -175,8 +175,8 @@ function signoffsDue(facilities, memory, now, source = 'info') {
   const due = [];
   for (const facility of facilities ?? []) {
     for (const c of facility.controllers) {
-      if (c.closing?.source !== source || !c.closing.at) continue;
-      const at = +c.closing.at;
+      if (c.relief?.source !== source || !c.relief.at) continue;
+      const at = +c.relief.at;
       if (at <= now) continue;
       const known = memory[signoffKey(c)];
       if (known === at) continue;
@@ -192,7 +192,7 @@ function signoffsDue(facilities, memory, now, source = 'info') {
 }
 
 function signoffDone(memory, c) {
-  memory[signoffKey(c)] = +c.closing.at;
+  memory[signoffKey(c)] = +c.relief.at;
 }
 
 const HANDOVER_GAP_MS = 5 * MINUTE;

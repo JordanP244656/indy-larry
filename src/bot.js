@@ -30,6 +30,7 @@ const config = {
   showNames: process.env.SHOW_NAMES !== 'false',
   plannedHours: Number(process.env.PLANNED_HOURS || 3),
   closingMinutes: Number(process.env.CLOSING_MINUTES || 15),
+  reliefMinutes: Number(process.env.RELIEF_NOTICE_MINUTES || 30),
   offlineMinutes: Number(process.env.OFFLINE_MINUTES || 30),
 };
 
@@ -48,6 +49,7 @@ const notifyConfig = {
   ironMicRoleId: process.env.IRON_MIC_ROLE_ID,
   helpRoleId: process.env.HELP_ROLE_ID,
   expireMinutes: Math.max(0, Number(process.env.REQUEST_EXPIRE_MINUTES || 60) || 0),
+  noticeMinutes: config.reliefMinutes,
   stateFile: path.join(__dirname, '..', 'notify.json'),
   showNames: config.showNames,
   positionIndex: () => names.index,

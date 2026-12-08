@@ -337,7 +337,9 @@ function requestAlert(alert, { final = false } = {}) {
   } else if (status === 'cancelled' || status === 'expired') {
     embed.setColor(CLOSED_COLOR).setTitle(`${status === 'cancelled' ? 'Cancelled' : 'Expired'} · ${title}`);
   } else if (alert.expiresAt != null) {
-    embed.setDescription(`-# Expires <t:${Math.floor(alert.expiresAt / 1000)}:R> if nobody claims it`);
+    const expires = `-# Expires <t:${Math.floor(alert.expiresAt / 1000)}:R> if nobody claims it`;
+    const ping = alert.pingAt && status === 'open' ? `\n-# ${alert.roleIds.map((id) => `<@&${id}>`).join(' ')} will be notified <t:${Math.floor(alert.pingAt / 1000)}:R> if it is still open` : '';
+    embed.setDescription(expires + ping);
   }
 
   const live = !final && (status === 'open' || status === 'claimed');
@@ -348,7 +350,18 @@ function requestAlert(alert, { final = false } = {}) {
   const buttons = userId ? [claim, new ButtonBuilder().setCustomId('alert:cancel').setLabel('Cancel').setStyle(ButtonStyle.Danger)] : [claim];
   const components = live ? [new ActionRowBuilder().addComponents(...buttons)] : [];
   const ids = alert.roleIds;
+  if (alert.pingAt) return { content: '', embeds: [embed], components, allowedMentions: { roles: [] } };
   return { content: ids.map((id) => `<@&${id}>`).join(' '), embeds: [embed], components, allowedMentions: { roles: ids } };
+}
+
+function reliefPing(alert, messageId) {
+  const ids = alert.roleIds;
+  const until = alert.expiresAt ? ` until **${zuluNow(alert.expiresAt)}Z** (<t:${Math.floor(alert.expiresAt / 1000)}:R>)` : '';
+  return {
+    content: `${ids.map((id) => `<@&${id}>`).join(' ')} Relief is still needed on **${positionName(alert.fields)}**${until}.`,
+    reply: { messageReference: messageId, failIfNotExists: false },
+    allowedMentions: { roles: ids },
+  };
 }
 
 module.exports = {
@@ -359,6 +372,7 @@ module.exports = {
   allHoursModal,
   bookingAsk,
   claimMessages,
+  reliefPing,
   choiceModal,
   parseHours,
   parseZulu,

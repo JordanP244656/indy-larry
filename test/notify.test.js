@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseRoles, parseAreas, reliefAction, expiredGrants, isPanelMessage } = require('../src/notify');
-const { reliefPanel, hoursModal, allHoursModal, bookingAsk, claimMessages, choiceModal, parseHours, parseZulu, zuluNow,requestPanel, ironMicPanel, requestModal, requestAlert, alertStatus } = require('../src/panels');
+const { reliefPanel, hoursModal, allHoursModal, bookingAsk, claimMessages, choiceModal, parseHours, parseZulu, zuluNow,requestPanel, ironMicPanel, requestModal, requestAlert, reliefPing, alertStatus } = require('../src/panels');
 
 const positions = parseRoles('S Ground:1, A Ground:2, S Local:3, A Local:4, T Radar:5, E Radar:6');
 const areas = parseAreas({ CAB_ROLES: 'S-GC:1,A-GC:2,S-LC:3,A-LC:4', TRACON_ROLES: 'T-RC:5', ENROUTE_ROLES: 'E-RC:6' });
@@ -224,4 +224,25 @@ test('claim messages tell both people who has what, and the requester when it is
   assert.equal(claimMessages({ type: 'break', fields: { position: 'IND_83_CTR', name: 'FLM 83', stay: '0300' } }, '2', '1').requester, '<@2> claimed your position **FLM 83** for **0300Z**.');
   const signoff = { type: 'signoff', fields: { position: 'CVG_W_APP', controller: 'Mike Bradley', stay: '0300' } };
   assert.equal(claimMessages(signoff, '2', null).claimer, 'You claimed **CVG_W_APP** for **0300Z** from Mike Bradley.');
+});
+
+test('an early relief request is posted without a ping, and says when the ping comes', () => {
+  const early = record({ type: 'break', fields: { position: 'IND_E_APP', stay: '0200' }, pingAt: 2_800_000 });
+  const quiet = requestAlert(early);
+  assert.equal(quiet.content, '');
+  assert.deepEqual(quiet.allowedMentions, { roles: [] });
+  assert.match(quiet.embeds[0].toJSON().description, /will be notified <t:2800:R> if it is still open/);
+  const loud = requestAlert(record({ type: 'break', fields: { position: 'IND_E_APP', stay: '0200' } }));
+  assert.notEqual(loud.content, '');
+  assert.doesNotMatch(loud.embeds[0].toJSON().description, /will be notified/);
+  assert.doesNotMatch(requestAlert({ ...early, status: 'claimed', claimedBy: '9' }).embeds[0].toJSON().description ?? '', /will be notified/);
+});
+
+test('the later ping replies to the request and mentions its roles', () => {
+  const alert = record({ type: 'break', fields: { position: 'IND_83_CTR', name: 'FLM 83', stay: '0200' } });
+  const ping = reliefPing(alert, '555');
+  assert.deepEqual(ping.reply, { messageReference: '555', failIfNotExists: false });
+  assert.deepEqual(ping.allowedMentions, { roles: alert.roleIds });
+  assert.match(ping.content, /Relief is still needed on \*\*FLM 83\*\* until \*\*\d{4}Z\*\*/);
+  for (const id of alert.roleIds) assert.ok(ping.content.includes(`<@&${id}>`));
 });

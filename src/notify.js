@@ -19,7 +19,7 @@ const {
   helpAlertPanel,
   helpAlertEmbed,
   requestModal,
-  requestAlert,
+  requestAlert, reliefPing,
   alertStatus,
 } = require('./panels');
 const { alertRolesByCode, certificationsOf, heldCodes, optInAction, alertRolesFor, meetsRequirements, requirementsText, areaKeyFor, signoffsDue, signoffDone, bookedAfter, sessionFor, staffingOptionsFor, positionLabels } = require('./credentials');
@@ -514,9 +514,9 @@ class Notifications {
       positionId: c.positionId ?? null,
       defaultCallsign: c.defaultCallsign ?? null,
       name: c.shortName ?? null,
-      source: c.closing.source,
+      source: c.relief.source,
       controller: this.config.showNames === false ? String(c.cid) : c.name || String(c.cid),
-      at: +c.closing.at,
+      at: +c.relief.at,
     };
   }
 
@@ -567,7 +567,7 @@ class Notifications {
       if (alert.type !== 'signoff' || alert.source !== 'info') continue;
       const c = sessionFor(alert.cid, facilities);
       if (!c || c.callsign !== alert.fields.position) continue;
-      const at = c.closing?.source === 'info' && c.closing.at ? +c.closing.at : null;
+      const at = c.relief?.source === 'info' && c.relief.at ? +c.relief.at : null;
       if (at === alert.expiresAt || alert.expiresAt - now <= MINUTE) continue;
       changed = true;
       if (at && at > now) {
@@ -602,7 +602,7 @@ class Notifications {
 
     const announced = signoffsDue(facilities, this.state.signoffs, now);
     for (const c of announced.due) {
-      const result = bookedAfter(bookings, c, +c.closing.at) ? 'skipped' : await this.postSignoff(this.leaving(c), now);
+      const result = bookedAfter(bookings, c, +c.relief.at) ? 'skipped' : await this.postSignoff(this.leaving(c), now);
       if (result !== 'failed') signoffDone(this.state.signoffs, c);
     }
     const booked = signoffsDue(facilities, this.state.bookingEnds, now, 'booking');
@@ -614,7 +614,7 @@ class Notifications {
   }
 
   bookingEnding(c, bookings, now) {
-    const at = +c.closing.at;
+    const at = +c.relief.at;
     if (bookedAfter(bookings, c, at)) return 'skipped';
     const said = c.announcedEnd ? +c.announcedEnd : null;
     if (said && said - at > HANDOVER_MS) return 'skipped';
@@ -659,7 +659,8 @@ class Notifications {
     const roleIds = found ?? this.fallbackRoles(position);
     if (!roleIds) return this.reply(interaction, `I couldn't find **${position}** in the position list. Check the callsign and try again.`);
 
-    const { expireMinutes } = this.config;
+    const { expireMinutes, noticeMinutes = 30 } = this.config;
+    const pingAt = stayUntil && stayUntil - now > noticeMinutes * MINUTE ? stayUntil - noticeMinutes * MINUTE : null;
     const alert = {
       channelId: this.alertChannel.id,
       type,
@@ -672,11 +673,14 @@ class Notifications {
       status: 'open',
       claimedBy: null,
     };
+    if (pingAt) alert.pingAt = pingAt;
     const msg = await this.alertChannel.send(requestAlert(alert));
     this.state.alerts[msg.id] = alert;
     this.save();
     const where = this.alertChannel.id === interaction.channelId ? '' : ` in <#${this.alertChannel.id}>`;
-    return this.reply(interaction, `✅ Sent. Notified ${roleIds.map((id) => `**${this.roleLabels.get(id) ?? 'the alert role'}**`).join(', ')}${where}.`);
+    const roles = roleIds.map((id) => `**${this.roleLabels.get(id) ?? 'the alert role'}**`).join(', ');
+    if (pingAt) return this.reply(interaction, `✅ Posted${where} without a ping. ${roles} will be notified <t:${Math.floor(pingAt / 1000)}:R> (${noticeMinutes} minutes before you leave) if nobody has claimed it.`);
+    return this.reply(interaction, `✅ Sent. Notified ${roles}${where}.`);
   }
 
   /**
@@ -750,7 +754,26 @@ class Notifications {
 
   async sweep() {
     await this.sweepGrants();
+    await this.sweepPings();
     await this.sweepAlerts();
+  }
+
+  async sweepPings(now = Date.now()) {
+    let changed = false;
+    for (const [messageId, alert] of Object.entries(this.state.alerts)) {
+      if (!alert.pingAt || alert.pingAt > now || alert.status !== 'open') continue;
+      try {
+        const channel = await this.client.channels.fetch(alert.channelId);
+        await channel.send(reliefPing(alert, messageId));
+      } catch (err) {
+        console.error(`[${new Date().toISOString()}] Could not send the relief ping for ${alert.fields.position}:`, err.message);
+        if (typeof err.code !== 'number') continue;
+      }
+      delete alert.pingAt;
+      changed = true;
+      await this.editAlert(messageId, alert);
+    }
+    if (changed) this.save();
   }
 
   /** Close alerts whose time is up: an open one shows Expired, a claimed one stays claimed without buttons. */

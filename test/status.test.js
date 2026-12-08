@@ -262,6 +262,18 @@ test('a running booking comes before the remarks: an earlier "Online until" does
   assert.deepEqual(closing(booking('2026-12-04T01:00Z'), '2026-12-04T01:50:00Z'), { at: new Date('2026-12-04T02:00Z'), source: 'info' });
 });
 
+test('the relief window is its own: a controller can be due a relief notice before the board marks them closing', () => {
+  const at = (now, options) => {
+    const feed = { controllers: [controller('1', 'IND_DEL', 'Delivery', { info: 'Online until 9pm ET (0200z)' })] };
+    return new StatusBoard(options).update(groupByFacility(feed), [], new Date(now))[0].facility.controllers[0];
+  };
+  const early = at('2026-12-04T01:35:00Z', { closingMinutes: 15, reliefMinutes: 30 });
+  assert.equal(early.closing, null);
+  assert.deepEqual(early.relief, { at: new Date('2026-12-04T02:00Z'), source: 'info' });
+  assert.equal(at('2026-12-04T01:25:00Z', { closingMinutes: 15, reliefMinutes: 30 }).relief, null);
+  assert.equal(at('2026-12-04T01:35:00Z', { closingMinutes: 15 }).relief, null);
+});
+
 test('after the booking ends, the remarks show again, or nothing without any', () => {
   const { statusEmbed } = require('../src/embeds');
   const bookings = [{
